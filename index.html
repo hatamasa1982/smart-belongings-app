@@ -400,18 +400,147 @@
             opacity: 1;
             transform: translateX(-50%) translateY(0);
         }
+        /* 暗証番号ロック画面 */
+        body:not(.unlocked) .container {
+            display: none;
+        }
+        .auth-overlay {
+            position: fixed;
+            inset: 0;
+            background: linear-gradient(135deg, #f5f7fa 0%, #e4e9f2 100%);
+            display: grid;
+            place-items: center;
+            padding: 20px;
+            z-index: 9999;
+        }
+        body.unlocked .auth-overlay {
+            display: none;
+        }
+        .auth-card {
+            background: #ffffff;
+            width: 100%;
+            max-width: 380px;
+            border-radius: 16px;
+            border: 1px solid #e2e8f0;
+            padding: 32px 24px;
+            box-shadow: 0 12px 32px rgba(102, 126, 234, 0.14);
+            text-align: center;
+        }
+        .auth-logo {
+            width: 56px;
+            height: 56px;
+            margin: 0 auto 14px;
+            background: #eef2ff;
+            color: #4f46e5;
+            border-radius: 14px;
+            display: grid;
+            place-items: center;
+            font-size: 26px;
+        }
+        .auth-card h2 {
+            font-size: 1.15rem;
+            color: #2d3748;
+            margin-bottom: 6px;
+        }
+        .auth-desc {
+            font-size: 0.85rem;
+            color: #718096;
+            margin-bottom: 20px;
+        }
+        .pin-input {
+            width: 100%;
+            padding: 12px 14px;
+            border: 1.5px solid #cbd5e0;
+            border-radius: 10px;
+            font-size: 1.35rem;
+            letter-spacing: 0.35em;
+            text-align: center;
+            font-weight: 700;
+            color: #2d3748;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+        .pin-input:focus {
+            border-color: #667eea;
+        }
+        .auth-remember {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            margin: 14px 0 18px;
+            font-size: 0.84rem;
+            color: #718096;
+            cursor: pointer;
+        }
+        .auth-submit-btn {
+            width: 100%;
+            padding: 12px 16px;
+            border: none;
+            border-radius: 10px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: #ffffff;
+            font-size: 0.95rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: opacity 0.2s;
+        }
+        .auth-submit-btn:disabled {
+            opacity: 0.65;
+            cursor: not-allowed;
+        }
+        .auth-error {
+            min-height: 20px;
+            margin-top: 12px;
+            font-size: 0.84rem;
+            font-weight: 700;
+            color: #e53e3e;
+        }
     </style>
     <!-- スマホ・PC両対応の軽量ドラッグ＆ドロップライブラリ -->
     <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
 </head>
 <body>
 
+    <!-- 暗証番号ロック画面 -->
+    <div id="authOverlay" class="auth-overlay">
+        <form class="auth-card" onsubmit="handleAuthSubmit(event)">
+            <div class="auth-logo">🔒</div>
+            <h2>私の持ち物リスト</h2>
+            <p id="authDesc" class="auth-desc">暗証番号（6桁）を入力してください</p>
+            <input
+                id="pinInput"
+                type="password"
+                inputmode="numeric"
+                pattern="[0-9]*"
+                maxlength="6"
+                autocomplete="one-time-code"
+                class="pin-input"
+                placeholder="••••••"
+                required
+            />
+            <label class="auth-remember">
+                <input id="rememberPinCheck" type="checkbox" checked />
+                <span>この端末に暗証番号を記憶する</span>
+            </label>
+            <button id="authSubmitBtn" type="submit" class="auth-submit-btn">
+                🔓 ロックを解除する
+            </button>
+            <div id="authError" class="auth-error"></div>
+        </form>
+    </div>
+
     <div class="container">
         <div class="app-header">
             <h1>📦 私の持ち物リスト</h1>
-            <div id="syncBadge" class="sync-badge" onclick="fetchItems(true)" title="クリックして最新データを再取得">
-                <span id="syncIcon">☁️</span>
-                <span id="syncText">同期完了</span>
+            <div style="display:flex;align-items:center;gap:8px;">
+                <div id="syncBadge" class="sync-badge" onclick="fetchItems(true)" title="クリックして最新データを再取得">
+                    <span id="syncIcon">☁️</span>
+                    <span id="syncText">同期完了</span>
+                </div>
+                <button class="sync-badge" style="cursor:pointer;" onclick="lockApp()" title="アプリをロックする">
+                    🔒 ロック
+                </button>
             </div>
         </div>
 
@@ -535,6 +664,92 @@
         const GAS_API_URL = localStorage.getItem('smart_belongings_gas_url') || DEFAULT_GAS_URL;
         const CACHE_KEY = 'cached_belongings_items';
         const DELETED_IDS_SESSION_KEY = 'smart_belongings_deleted_ids_session';
+        const PIN_STORAGE_KEY = 'smart_belongings_pin_v1';
+
+        let activePin = '';
+
+        function getSavedPin() {
+            return localStorage.getItem(PIN_STORAGE_KEY) || sessionStorage.getItem(PIN_STORAGE_KEY) || '';
+        }
+
+        function savePin(pin, remember) {
+            activePin = pin;
+            sessionStorage.setItem(PIN_STORAGE_KEY, pin);
+            if (remember) {
+                localStorage.setItem(PIN_STORAGE_KEY, pin);
+            } else {
+                localStorage.removeItem(PIN_STORAGE_KEY);
+            }
+        }
+
+        function lockApp(errorMsg = '') {
+            activePin = '';
+            localStorage.removeItem(PIN_STORAGE_KEY);
+            sessionStorage.removeItem(PIN_STORAGE_KEY);
+            document.body.classList.remove('unlocked');
+
+            const pinInput = document.getElementById('pinInput');
+            const authDesc = document.getElementById('authDesc');
+            const authError = document.getElementById('authError');
+            if (pinInput) {
+                pinInput.value = '';
+                pinInput.focus();
+            }
+            if (authDesc) {
+                authDesc.textContent = '暗証番号（6桁）を入力してください';
+            }
+            if (authError) {
+                authError.textContent = errorMsg;
+            }
+        }
+
+        function handleAuthSubmit(event) {
+            event.preventDefault();
+            const pin = document.getElementById('pinInput').value.trim();
+            const remember = document.getElementById('rememberPinCheck').checked;
+            if (!pin) {
+                document.getElementById('authError').textContent = '暗証番号を入力してください。';
+                return;
+            }
+            unlockApp(pin, remember, false);
+        }
+
+        async function unlockApp(pin, remember, isAuto = false) {
+            const btn = document.getElementById('authSubmitBtn');
+            const authDesc = document.getElementById('authDesc');
+            const authError = document.getElementById('authError');
+
+            if (btn) btn.disabled = true;
+            if (authError) authError.textContent = '';
+            if (authDesc) {
+                authDesc.textContent = isAuto ? '保存済みの認証情報を確認しています...' : '確認中...';
+            }
+
+            try {
+                const data = await callBackendApi('get', { pin });
+                savePin(pin, remember);
+                document.body.classList.add('unlocked');
+
+                if (Array.isArray(data)) {
+                    items = sanitizeItemsList(data);
+                    saveToCache();
+                    renderList();
+                } else {
+                    await fetchItems();
+                }
+                setSyncStatus('同期完了', 'idle');
+            } catch (err) {
+                console.error('Auth error:', err);
+                if (err && err.isAuthError) {
+                    lockApp(isAuto ? '保存されていた暗証番号が無効です。再度入力してください。' : (err.message || '暗証番号が正しくありません。'));
+                } else {
+                    if (authError) authError.textContent = '通信エラー: ' + (err.message || err);
+                    if (authDesc) authDesc.textContent = '暗証番号（6桁）を入力してください';
+                }
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
 
         let items = [];
         let editingId = null;
@@ -716,7 +931,9 @@
             }
 
             // GAS Web App の POST 302 リダイレクト時のCORS/通信遅延を回避するため、2000文字未満はGETを第一優先で使用
-            const payloadStr = JSON.stringify(payload);
+            const currentPin = payload.pin || activePin || getSavedPin();
+            const requestPayload = { ...payload, pin: currentPin };
+            const payloadStr = JSON.stringify(requestPayload);
             const sep = GAS_API_URL.includes('?') ? '&' : '?';
             const getUrl = `${GAS_API_URL}${sep}action=${encodeURIComponent(action)}&payload=${encodeURIComponent(payloadStr)}&_t=${Date.now()}`;
 
@@ -724,18 +941,32 @@
                 const res = await fetch(getUrl, { method: 'GET', cache: 'no-store' });
                 const json = await res.json();
                 if (json && json.success) return json.data;
-                throw new Error((json && json.error) || 'API通信に失敗しました');
+                const err = new Error((json && json.error) || 'API通信に失敗しました');
+                if (json && json.authError) {
+                    err.isAuthError = true;
+                    if (document.body.classList.contains('unlocked')) {
+                        lockApp(err.message);
+                    }
+                }
+                throw err;
             }
 
             // ペイロードが大きい場合はPOSTで送信
             const res = await fetch(GAS_API_URL, {
                 method: 'POST',
                 headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                body: JSON.stringify({ action, ...payload })
+                body: JSON.stringify({ action, ...requestPayload })
             });
             const json = await res.json();
             if (json && json.success) return json.data;
-            throw new Error((json && json.error) || 'API通信に失敗しました');
+            const err = new Error((json && json.error) || 'API通信に失敗しました');
+            if (json && json.authError) {
+                err.isAuthError = true;
+                if (document.body.classList.contains('unlocked')) {
+                    lockApp(err.message);
+                }
+            }
+            throw err;
         }
 
         // 直列同期キューへのリクエスト登録（連続編集・連続並び替えの自動統合＆削除時の未送信キャンセル）
@@ -919,8 +1150,18 @@
             }
         }
 
-        // ページロード時にデータ取得開始
-        fetchItems();
+        // ページロード時に保存済み暗証番号があれば自動認証してデータ取得開始
+        window.addEventListener('DOMContentLoaded', () => {
+            const savedPin = getSavedPin();
+            if (savedPin) {
+                const pinInput = document.getElementById('pinInput');
+                if (pinInput) pinInput.value = savedPin;
+                unlockApp(savedPin, Boolean(localStorage.getItem(PIN_STORAGE_KEY)), true);
+            } else {
+                const pinInput = document.getElementById('pinInput');
+                if (pinInput) pinInput.focus();
+            }
+        });
 
         // =========================================================================
         // 2. 追加・更新（Optimistic UI ＋ 直列同期キュー）
